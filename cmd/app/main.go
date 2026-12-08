@@ -59,6 +59,7 @@ func main() {
 	userHandler := user.New(log, storage)
 	router.Get("/health", handlers.StatusHandler)
 	router.Post("/orders", orderHandler.CreateOrder)
+	router.Post("/checkout", orderHandler.PlaceOrder)
 	router.Post("/orders/{id}/items", orderHandler.AddOrderItem)
 	router.Get("/orders/{id}", orderHandler.GetOrderByID)
 	router.Get("/users/{email}/orders", orderHandler.GetOrdersByUserEmail)

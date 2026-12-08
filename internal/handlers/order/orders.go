@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"strconv"
+	"strings"
 
 	"go-pet-shop/internal/models"
 	"go-pet-shop/internal/storage"
-	"log/slog"
-	"net/http"
 
 	"github.com/go-chi/chi"
 	"github.com/go-chi/chi/middleware"
@@ -20,9 +21,15 @@ import (
 type Orders interface {
 	CreateOrder(ctx context.Context, order models.Order) (int, error)
 	AddOrderItem(ctx context.Context, orderItem models.OrderItem) error
+	PlaceOrder(ctx context.Context, userEmail string, items []models.OrderItem) (int, error)
 	GetOrderByID(ctx context.Context, id int) (models.Order, error)
 	GetOrdersByUserEmail(ctx context.Context, email string) ([]models.Order, error)
 	GetOrderItemsByOrderID(ctx context.Context, orderID int) ([]models.OrderItem, error)
+}
+
+type placeOrderRequest struct {
+	UserEmail string             `json:"user_email"`
+	Items     []models.OrderItem `json:"items"`
 }
 
 type Handler struct {
@@ -46,8 +53,45 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	log.Info("Creating new order", slog.String("url", r.URL.String()))
 
-	var order models.Order
-	if err := render.DecodeJSON(r.Body, &order); err != nil {
+	var request models.Order
+	if err := render.DecodeJSON(r.Body, &request); err != nil {
+		log.Error("failed to decode request body", slog.Any("error", err))
+		w.WriteHeader(http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{
+			"error":   "Bad request",
+			"message": "Invalid JSON payload",
+		})
+		return
+	}
+
+	orderID, err := h.storage.CreateOrder(r.Context(), request)
+	if err != nil {
+		log.Error("failed to create order", slog.Any("error", err))
+		w.WriteHeader(http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{
+			"error":   "Internal server error",
+			"message": "Failed to create order",
+		})
+		return
+	}
+
+	render.JSON(w, r, map[string]interface{}{
+		"status": "Order created successfully",
+		"id":     orderID,
+	})
+}
+
+func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
+	const fn = "handlers.order.PlaceOrder"
+	log := h.log.With(
+		slog.String("fn", fn),
+		slog.String("request_id", middleware.GetReqID(r.Context())),
+	)
+
+	log.Info("Checking out order", slog.String("url", r.URL.String()))
+
+	var request placeOrderRequest
+	if err := render.DecodeJSON(r.Body, &request); err != nil {
 		log.Error("failed to decode request body", slog.Any("error", err))
 		w.WriteHeader(http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{
@@ -58,28 +102,54 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Валидация
-	if order.UserID <= 0 {
-		log.Error("customer ID is required")
+	if strings.TrimSpace(request.UserEmail) == "" {
+		log.Error("user email is required")
 		w.WriteHeader(http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{
 			"error":   "Bad request",
-			"message": "Customer ID is required",
+			"message": "User email is required",
 		})
 		return
 	}
 
-	if order.TotalPrice < 0 {
-		log.Error("order total price is negative", slog.Float64("total_price", order.TotalPrice))
+	if len(request.Items) == 0 {
 		w.WriteHeader(http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{
 			"error":   "Bad request",
-			"message": "Order total price cannot be negative",
+			"message": "At least one order item is required",
 		})
 		return
 	}
-	// Создаем заказ
-	orderID, err := h.storage.CreateOrder(r.Context(), order)
+	for _, item := range request.Items {
+		if item.ProductID <= 0 || item.Quantity <= 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			render.JSON(w, r, map[string]string{
+				"error":   "Bad request",
+				"message": "Product ID and quantity must be positive",
+			})
+			return
+		}
+	}
+
+	orderID, err := h.storage.PlaceOrder(r.Context(), request.UserEmail, request.Items)
 	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+			render.JSON(w, r, map[string]string{
+				"error":   "Not found",
+				"message": "User does not exist",
+			})
+			return
+		}
+		if errors.Is(err, storage.ErrInvalidInput) {
+			w.WriteHeader(http.StatusConflict)
+			render.JSON(w, r, map[string]string{
+				"error":   "Conflict",
+				"message": "A product is unavailable or has insufficient stock",
+			})
+			return
+		}
+
 		log.Error("failed to create order", slog.Any("error", err))
 		w.WriteHeader(http.StatusInternalServerError)
 		render.JSON(w, r, map[string]string{
@@ -91,15 +161,13 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	log.Info("Order created successfully",
 		slog.Int("id", orderID),
-		slog.Int("user_id", order.UserID),
+		slog.String("user_email", request.UserEmail),
 		slog.String("url", r.URL.String()),
 	)
 
-	order.ID = orderID
 	render.JSON(w, r, map[string]interface{}{
 		"status": "Order created successfully",
 		"id":     orderID,
-		"order":  order,
 	})
 }
 

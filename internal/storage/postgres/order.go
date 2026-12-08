@@ -79,3 +79,77 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 
 	return orders, nil
 }
+
+func (s *Storage) PlaceOrder(ctx context.Context, userEmail string, items []models.OrderItem) (orderID int, err error) {
+	const fn = "storage.postgres.order.PlaceOrder"
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("%s: begin transaction: %w", fn, err)
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("%s: rollback: %w", fn, rollbackErr))
+		}
+	}()
+
+	var userID int
+	if err := tx.QueryRow(ctx,
+		`SELECT id FROM users WHERE email = $1`,
+		userEmail).Scan(&userID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, fmt.Errorf("%s: %w: email=%s", fn, storage.ErrNotFound, userEmail)
+		}
+		return 0, fmt.Errorf("%s: find user: %w", fn, err)
+	}
+
+	var totalPrice float64
+	for _, item := range items {
+		var price float64
+		err := tx.QueryRow(ctx,
+			`UPDATE products
+             SET stock = stock - $1
+             WHERE id = $2 AND stock >= $1
+             RETURNING price`,
+			item.Quantity, item.ProductID,
+		).Scan(&price)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return 0, fmt.Errorf("%s: %w: product %d is missing or has insufficient stock",
+					fn, storage.ErrInvalidInput, item.ProductID)
+			}
+			return 0, fmt.Errorf("%s: update product stock: %w", fn, err)
+		}
+
+		totalPrice += price * float64(item.Quantity)
+	}
+
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO orders (user_id, total_price) VALUES ($1, $2) RETURNING id`,
+		userID, totalPrice,
+	).Scan(&orderID); err != nil {
+		return 0, fmt.Errorf("%s: create order: %w", fn, err)
+	}
+
+	for _, item := range items {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO order_items (order_id, product_id, quantity) VALUES ($1, $2, $3)`,
+			orderID, item.ProductID, item.Quantity,
+		); err != nil {
+			return 0, fmt.Errorf("%s: add order item: %w", fn, err)
+		}
+	}
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO transactions (order_id, amount, status) VALUES ($1, $2, $3)`,
+		orderID, totalPrice, "pending",
+	); err != nil {
+		return 0, fmt.Errorf("%s: create transaction record: %w", fn, err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("%s: commit transaction: %w", fn, err)
+	}
+
+	return orderID, nil
+}

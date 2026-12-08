@@ -19,9 +19,9 @@ import (
 )
 
 func TestCreateOrder_Success(t *testing.T) {
-	order := models.Order{UserID: 2, TotalPrice: 18.5}
+	wantOrder := models.Order{UserID: 2, TotalPrice: 18.5}
 	mock := ordermocks.NewOrders(t)
-	mock.On("CreateOrder", testifymock.Anything, order).
+	mock.On("CreateOrder", testifymock.Anything, wantOrder).
 		Return(10, nil).
 		Once()
 
@@ -37,6 +37,140 @@ func TestCreateOrder_Success(t *testing.T) {
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", recorder.Code)
+	}
+}
+
+func TestCreateOrder_InvalidJSON(t *testing.T) {
+	mock := ordermocks.NewOrders(t)
+	request := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"UserID":`))
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.CreateOrder(recorder, request)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", recorder.Code)
+	}
+}
+
+func TestCreateOrder_StorageError(t *testing.T) {
+	order := models.Order{UserID: 2, TotalPrice: 18.5}
+	mock := ordermocks.NewOrders(t)
+	mock.On("CreateOrder", testifymock.Anything, order).
+		Return(0, errors.New("database error")).
+		Once()
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/orders",
+		strings.NewReader(`{"UserID":2,"TotalPrice":18.5}`),
+	)
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.CreateOrder(recorder, request)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", recorder.Code)
+	}
+}
+
+func TestPlaceOrder_Success(t *testing.T) {
+	email := "vlad@example.com"
+	items := []models.OrderItem{{ProductID: 4, Quantity: 2}}
+	mock := ordermocks.NewOrders(t)
+	mock.On("PlaceOrder", testifymock.Anything, email, items).
+		Return(10, nil).
+		Once()
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/orders",
+		strings.NewReader(`{"user_email":"vlad@example.com","items":[{"ProductID":4,"Quantity":2}]}`),
+	)
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.PlaceOrder(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", recorder.Code)
+	}
+
+	var response struct {
+		ID int `json:"id"`
+	}
+	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if response.ID != 10 {
+		t.Fatalf("expected order ID 10, got %d", response.ID)
+	}
+}
+
+func TestPlaceOrder_InvalidRequest(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "invalid JSON", body: `{"user_email":`},
+		{name: "empty email", body: `{"user_email":" ","items":[{"ProductID":1,"Quantity":1}]}`},
+		{name: "empty items", body: `{"user_email":"vlad@example.com","items":[]}`},
+		{name: "missing items", body: `{"user_email":"vlad@example.com"}`},
+		{name: "invalid product ID", body: `{"user_email":"vlad@example.com","items":[{"ProductID":0,"Quantity":1}]}`},
+		{name: "invalid quantity", body: `{"user_email":"vlad@example.com","items":[{"ProductID":1,"Quantity":0}]}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := ordermocks.NewOrders(t)
+			request := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(tt.body))
+			recorder := httptest.NewRecorder()
+			handler := New(slog.Default(), mock)
+
+			handler.PlaceOrder(recorder, request)
+
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("expected status 400, got %d", recorder.Code)
+			}
+		})
+	}
+}
+
+func TestPlaceOrder_StorageErrors(t *testing.T) {
+	tests := []struct {
+		name           string
+		err            error
+		expectedStatus int
+	}{
+		{name: "user not found", err: storage.ErrNotFound, expectedStatus: http.StatusNotFound},
+		{name: "insufficient stock", err: storage.ErrInvalidInput, expectedStatus: http.StatusConflict},
+		{name: "storage failure", err: errors.New("database error"), expectedStatus: http.StatusInternalServerError},
+	}
+
+	email := "vlad@example.com"
+	items := []models.OrderItem{{ProductID: 4, Quantity: 2}}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := ordermocks.NewOrders(t)
+			mock.On("PlaceOrder", testifymock.Anything, email, items).
+				Return(0, tt.err).
+				Once()
+
+			request := httptest.NewRequest(
+				http.MethodPost,
+				"/orders",
+				strings.NewReader(`{"user_email":"vlad@example.com","items":[{"ProductID":4,"Quantity":2}]}`),
+			)
+			recorder := httptest.NewRecorder()
+			handler := New(slog.Default(), mock)
+
+			handler.PlaceOrder(recorder, request)
+
+			if recorder.Code != tt.expectedStatus {
+				t.Fatalf("expected status %d, got %d", tt.expectedStatus, recorder.Code)
+			}
+		})
 	}
 }
 
