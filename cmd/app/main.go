@@ -2,17 +2,19 @@ package main
 
 import (
 	"context"
-	"go-pet-shop/internal/config"
-	"go-pet-shop/internal/handlers"
-	"go-pet-shop/internal/handlers/product"
-	"go-pet-shop/internal/lib/logger"
-	"go-pet-shop/internal/storage/postgres"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"go-pet-shop/internal/config"
+	"go-pet-shop/internal/handlers"
+	"go-pet-shop/internal/handlers/product"
+	"go-pet-shop/internal/handlers/user"
+	"go-pet-shop/internal/lib/logger"
+	"go-pet-shop/internal/storage/postgres"
 
 	"github.com/go-chi/chi"
 	"github.com/go-chi/chi/middleware"
@@ -52,11 +54,16 @@ func main() {
 
 	// Handlers
 	productHandler := product.New(log, storage)
+	userHandler := user.New(log, storage)
 	router.Get("/health", handlers.StatusHandler)
 	router.Get("/products", productHandler.GetAllProducts)
+	router.Get("/products/{id}", productHandler.GetProductByID)
 	router.Post("/products", productHandler.CreateProduct)
 	router.Delete("/products/{id}", productHandler.DeleteProduct)
 	router.Put("/products/{id}", productHandler.UpdateProduct)
+	router.Get("/users", userHandler.GetAllUsers)
+	router.Get("/users/{email}", userHandler.GetUserByEmail)
+	router.Post("/users", userHandler.CreateUser)
 
 	// Settings and started server
 	srv := &http.Server{
