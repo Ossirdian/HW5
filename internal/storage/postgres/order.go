@@ -1,0 +1,81 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"go-pet-shop/internal/models"
+	"go-pet-shop/internal/storage"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func (s *Storage) CreateOrder(ctx context.Context, o models.Order) (int, error) {
+	const fn = "storage.postgres.order.CreateOrder"
+
+	var id int
+	err := s.db.QueryRow(ctx,
+		`INSERT INTO orders (user_id, total_price) VALUES ($1, $2) RETURNING id`,
+		o.UserID, o.TotalPrice,
+	).Scan(&id)
+
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", fn, err)
+	}
+
+	return id, nil
+}
+
+func (s *Storage) GetOrderByID(ctx context.Context, id int) (models.Order, error) {
+	const fn = "storage.postgres.order.GetOrderByID"
+
+	var order models.Order
+	err := s.db.QueryRow(ctx,
+		`SELECT id, user_id, total_price, created_at FROM orders WHERE id = $1`,
+		id,
+	).Scan(&order.ID, &order.UserID, &order.TotalPrice, &order.CreatedAt)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Order{}, fmt.Errorf("%s: %w: id=%d", fn, storage.ErrNotFound, id)
+		}
+		return models.Order{}, fmt.Errorf("%s: %w", fn, err)
+	}
+
+	return order, nil
+}
+
+func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]models.Order, error) {
+	const fn = "storage.postgres.order.GetOrdersByUserEmail"
+
+	rows, err := s.db.Query(ctx,
+		`SELECT o.id, o.user_id, o.total_price, o.created_at
+		FROM orders o
+		JOIN users u ON u.id = o.user_id
+		WHERE u.email = $1
+		ORDER BY o.id;`,
+		email,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, err)
+	}
+	defer rows.Close()
+
+	orders := make([]models.Order, 0)
+	for rows.Next() {
+		var order models.Order
+		if err := rows.Scan(&order.ID, &order.UserID, &order.TotalPrice, &order.CreatedAt); err != nil {
+			return nil, fmt.Errorf("%s: %w", fn, err)
+		}
+		orders = append(orders, order)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, err)
+	}
+	if len(orders) == 0 {
+		return nil, fmt.Errorf("%s: %w: email=%s", fn, storage.ErrNotFound, email)
+	}
+
+	return orders, nil
+}

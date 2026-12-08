@@ -11,6 +11,7 @@ import (
 
 	"go-pet-shop/internal/config"
 	"go-pet-shop/internal/handlers"
+	"go-pet-shop/internal/handlers/order"
 	"go-pet-shop/internal/handlers/product"
 	"go-pet-shop/internal/handlers/user"
 	"go-pet-shop/internal/lib/logger"
@@ -53,9 +54,14 @@ func main() {
 	router.Use(logger.CustomLogger(log))
 
 	// Handlers
+	orderHandler := order.New(log, storage)
 	productHandler := product.New(log, storage)
 	userHandler := user.New(log, storage)
 	router.Get("/health", handlers.StatusHandler)
+	router.Post("/orders", orderHandler.CreateOrder)
+	router.Post("/orders/{id}/items", orderHandler.AddOrderItem)
+	router.Get("/orders/{id}", orderHandler.GetOrderByID)
+	router.Get("/users/{email}/orders", orderHandler.GetOrdersByUserEmail)
 	router.Get("/products", productHandler.GetAllProducts)
 	router.Get("/products/{id}", productHandler.GetProductByID)
 	router.Post("/products", productHandler.CreateProduct)
