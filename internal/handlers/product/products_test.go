@@ -2,14 +2,17 @@ package product
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	productmocks "go-pet-shop/internal/handlers/product/mocks"
-	"go-pet-shop/internal/models"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	productmocks "go-pet-shop/internal/handlers/product/mocks"
+	"go-pet-shop/internal/models"
+	"go-pet-shop/internal/storage"
 
 	"github.com/go-chi/chi"
 	testifymock "github.com/stretchr/testify/mock"
@@ -56,6 +59,88 @@ func TestGetAllProducts_Error(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", w.Code)
 	}
+}
+
+func TestGetProductByID_Success(t *testing.T) {
+	want := models.Product{ID: 1, Name: "Dog Food", Price: 20, Stock: 5}
+	mock := productmocks.NewProducts(t)
+	mock.On("GetProductByID", testifymock.Anything, 1).
+		Return(want, nil).
+		Once()
+
+	req := requestWithProductID("1")
+	w := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetProductByID(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", w.Code)
+	}
+
+	var got models.Product
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if got != want {
+		t.Fatalf("expected product %+v, got %+v", want, got)
+	}
+}
+
+func TestGetProductByID_InvalidID(t *testing.T) {
+	mock := productmocks.NewProducts(t)
+	req := requestWithProductID("invalid")
+	w := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetProductByID(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", w.Code)
+	}
+}
+
+func TestGetProductByID_NotFound(t *testing.T) {
+	mock := productmocks.NewProducts(t)
+	mock.On("GetProductByID", testifymock.Anything, 99).
+		Return(models.Product{}, storage.ErrNotFound).
+		Once()
+
+	req := requestWithProductID("99")
+	w := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetProductByID(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", w.Code)
+	}
+}
+
+func TestGetProductByID_RepositoryError(t *testing.T) {
+	mock := productmocks.NewProducts(t)
+	mock.On("GetProductByID", testifymock.Anything, 1).
+		Return(models.Product{}, errors.New("DB error")).
+		Once()
+
+	req := requestWithProductID("1")
+	w := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetProductByID(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+}
+
+func requestWithProductID(id string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/products/"+id, nil)
+	rctx := chi.NewRouteContext()
+	if id != "" {
+		rctx.URLParams.Add("id", id)
+	}
+	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 }
 
 // =======================

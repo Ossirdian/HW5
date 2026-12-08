@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go-pet-shop/internal/models"
-)
 
-var (
-	ErrNotFound     = errors.New("not found")
-	ErrInvalidInput = errors.New("invalid input")
+	"go-pet-shop/internal/models"
+	"go-pet-shop/internal/storage"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ❗ Памятка - Контекст не должен создаваться через context.Background() внутри методов.
@@ -71,7 +70,7 @@ func (s *Storage) DeleteProduct(ctx context.Context, id int) error {
 	}
 
 	if cmd.RowsAffected() == 0 {
-		return fmt.Errorf("%s: %w: id=%d", fn, ErrNotFound, id)
+		return fmt.Errorf("%s: %w: id=%d", fn, storage.ErrNotFound, id)
 	}
 
 	return nil
@@ -89,8 +88,27 @@ func (s *Storage) UpdateProduct(ctx context.Context, p models.Product) error {
 	}
 
 	if cmd.RowsAffected() == 0 {
-		return fmt.Errorf("%s: %w: id=%d", fn, ErrNotFound, p.ID)
+		return fmt.Errorf("%s: %w: id=%d", fn, storage.ErrNotFound, p.ID)
 	}
 
 	return nil
+}
+
+func (s *Storage) GetProductByID(ctx context.Context, id int) (models.Product, error) {
+	const fn = "storage.postgres.product.GetProductByID"
+
+	var product models.Product
+	err := s.db.QueryRow(ctx,
+		`SELECT id, name, price, stock FROM products WHERE id = $1`,
+		id,
+	).Scan(&product.ID, &product.Name, &product.Price, &product.Stock)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Product{}, fmt.Errorf("%s: %w: id=%d", fn, storage.ErrNotFound, id)
+		}
+		return models.Product{}, fmt.Errorf("%s: %w", fn, err)
+	}
+
+	return product, nil
 }
