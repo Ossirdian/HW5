@@ -1,4 +1,69 @@
+# Go Pet Shop API
 
+REST API на Go и PostgreSQL для управления пользователями, товарами и заказами.
+
+## Запуск
+
+Нужен Docker с Docker Compose. При первом запуске скопируйте пример настроек и запустите Compose:
+
+```bash
+cp .env.example .env
+docker compose up
+```
+
+В PowerShell вместо `cp` используйте `Copy-Item .env.example .env`. Compose соберёт приложение, поднимет PostgreSQL, применит миграции и запустит API на `http://localhost:8080`.
+
+Чтобы переопределить параметры подключения, скопируйте `.env.example` в `.env` и измените значения. Пароль из примера предназначен только для локальной разработки.
+
+Миграции запускаются автоматически перед стартом API командой `migrator --migrations-path ./migrations`. На пустой базе создаются все таблицы. Чтобы вручную удалить базу и при следующем запуске создать её заново:
+
+```bash
+docker compose down -v
+docker compose up
+```
+
+`docker compose down -v` удаляет данные PostgreSQL.
+
+## API
+
+| Метод | Путь | Назначение |
+| --- | --- | --- |
+| `POST` | `/users` | Создать пользователя |
+| `GET` | `/users` | Список пользователей |
+| `GET` | `/users/{email}` | Получить пользователя по email |
+| `GET` | `/users/{email}/orders` | Заказы пользователя |
+| `GET` | `/users/{email}/history` | История заказов с позициями и статусом транзакции |
+| `POST` | `/products` | Создать товар |
+| `GET` | `/products` | Список товаров |
+| `GET` | `/products/{id}` | Получить товар по ID |
+| `PUT` | `/products/{id}` | Обновить товар |
+| `DELETE` | `/products/{id}` | Удалить товар |
+| `GET` | `/products/popular` | Популярные товары по количеству продаж |
+| `POST` | `/orders` | Создать заказ |
+| `POST` | `/orders/{id}/items` | Добавить позицию в заказ |
+| `GET` | `/orders/{id}` | Получить заказ и его позиции |
+| `POST` | `/checkout` | Оформить заказ транзакционно |
+| `GET` | `/health` | Проверить доступность API |
+
+Успешное создание возвращает `201`, некорректный запрос — `400`, отсутствующая запись — `404`, внутренняя ошибка — `500`.
+
+Полная OpenAPI-спецификация с примерами request и response: [openapi.yaml](./openapi.yaml).
+
+### Swagger UI
+
+Swagger UI запускается вместе с API командой `docker compose up`. После старта откройте:
+
+- Swagger UI: **http://localhost:8081**
+- API: **http://localhost:8080**
+
+Swagger UI читает `openapi.yaml` из корня проекта. Кнопка `Try it out` отправляет запросы к API; CORS разрешён для локального адреса Swagger UI.
+
+## Этапы проекта
+
+- `v1` — CRUD пользователей и товаров.
+- `v2` — CRUD заказов и позиций заказа.
+- `v3` — транзакционное оформление заказа: проверка и списание остатков, создание заказа, позиций и записи транзакции; при ошибке все изменения откатываются.
+- `v4` — аналитика: история заказов по email и список популярных товаров.
 
 ## Тесты
 
@@ -7,33 +72,3 @@
 ```bash
 go test ./...
 ```
-
-Запустить тесты хендлеров продуктов с подробным выводом:
-
-```bash
-go test -v ./internal/handlers/product
-```
-
-Тесты хендлеров используют mock storage, поэтому для них не требуется запущенная PostgreSQL.
-
-### Ручной mock и mockery
-
-Ветки `tests-manual` и `tests-mockery` показывают два способа подменить storage в тестах:
-
-- `tests-manual` — ручной `ProductsMock` в `internal/handlers/product/product_mock.go`. Результат каждого метода задаётся функцией, например `GetAllProductsFunc`.
-- `tests-mockery` — mock генерируется mockery в `internal/handlers/product/mocks/Products.go`. В тестах задаются ожидания через `On(...).Return(...)`.
-
-Обе версии проверяют одни и те же HTTP-хендлеры; различается только создание и настройка mock.
-
-Перегенерировать mockery-mock для интерфейса `Products`:
-
-```bash
-go generate ./internal/handlers/product
-```
-
-Директива `go:generate` находится рядом с интерфейсом `Products` в `internal/handlers/product/products.go`. Она запускает mockery версии `v2.53.7`. Не редактируйте сгенерированный `mocks/Products.go` вручную.
-
-##  Версии проекта
-`main` — стартовая точка проекта. Ветки `tests-manual` и `tests-mockery` — отдельные примеры организации тестовых моков.
-
-

@@ -1,0 +1,712 @@
+openapi: 3.0.3
+info:
+  title: Go Pet Shop API
+  description: API для пользователей, товаров и заказов.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: Users
+  - name: Products
+  - name: Orders
+  - name: Health
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Проверить доступность API
+      responses:
+        "200":
+          description: API работает
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: OK
+
+  /users:
+    get:
+      tags: [Users]
+      summary: Получить список пользователей
+      responses:
+        "200":
+          description: Список пользователей
+          content:
+            application/json:
+              schema:
+                type: array
+                nullable: true
+                items:
+                  $ref: "#/components/schemas/User"
+              example:
+                - ID: 1
+                  Name: Vlad
+                  Email: vlad@example.com
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Users]
+      summary: Создать пользователя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            example:
+              Name: Vlad
+              Email: vlad@example.com
+      responses:
+        "201":
+          description: Пользователь создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateUserResponse"
+              example:
+                status: User created successfully
+                id: 1
+                user:
+                  ID: 1
+                  Name: Vlad
+                  Email: vlad@example.com
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{email}:
+    parameters:
+      - $ref: "#/components/parameters/Email"
+    get:
+      tags: [Users]
+      summary: Получить пользователя по email
+      responses:
+        "200":
+          description: Пользователь
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+              example:
+                ID: 1
+                Name: Vlad
+                Email: vlad@example.com
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{email}/orders:
+    parameters:
+      - $ref: "#/components/parameters/Email"
+    get:
+      tags: [Users, Orders]
+      summary: Получить заказы пользователя
+      responses:
+        "200":
+          description: Заказы пользователя
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Order"
+              example:
+                - ID: 10
+                  UserID: 1
+                  TotalPrice: 25.5
+                  CreatedAt: "2026-12-09T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /users/{email}/history:
+    parameters:
+      - $ref: "#/components/parameters/Email"
+    get:
+      tags: [Users, Orders]
+      summary: Получить историю заказов и транзакций пользователя
+      responses:
+        "200":
+          description: Заказы с позициями и статусами транзакций
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderDetail"
+              example:
+                - OrderID: 10
+                  OrderCreatedAt: "2026-12-09T12:00:00Z"
+                  TotalPrice: 25.5
+                  ProductName: Dog Food
+                  Quantity: 2
+                  TransactionStatus: pending
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /products:
+    get:
+      tags: [Products]
+      summary: Получить список товаров
+      responses:
+        "200":
+          description: Список товаров
+          content:
+            application/json:
+              schema:
+                type: array
+                nullable: true
+                items:
+                  $ref: "#/components/schemas/Product"
+              example:
+                - ID: 4
+                  Name: Dog Food
+                  Price: 12.75
+                  Stock: 20
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Products]
+      summary: Создать товар
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProductRequest"
+            example:
+              Name: Dog Food
+              Price: 12.75
+              Stock: 20
+      responses:
+        "201":
+          description: Товар создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateProductResponse"
+              example:
+                status: Product created successfully
+                id: 4
+                product:
+                  ID: 4
+                  Name: Dog Food
+                  Price: 12.75
+                  Stock: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /products/popular:
+    get:
+      tags: [Products]
+      summary: Получить популярные товары
+      description: Товары отсортированы по суммарному количеству проданных единиц.
+      responses:
+        "200":
+          description: Популярные товары
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PopularProduct"
+              example:
+                - ID: 4
+                  Name: Dog Food
+                  Price: 12.75
+                  Stock: 20
+                  TotalSold: 48
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      tags: [Products]
+      summary: Получить товар по ID
+      responses:
+        "200":
+          description: Товар
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+              example:
+                ID: 4
+                Name: Dog Food
+                Price: 12.75
+                Stock: 20
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      tags: [Products]
+      summary: Обновить товар
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProductRequest"
+            example:
+              Name: Dog Food
+              Price: 13.25
+              Stock: 18
+      responses:
+        "200":
+          description: Товар обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateProductResponse"
+              example:
+                status: Product updated successfully
+                id: 4
+                product:
+                  ID: 4
+                  Name: Dog Food
+                  Price: 13.25
+                  Stock: 18
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [Products]
+      summary: Удалить товар
+      responses:
+        "200":
+          description: Товар удалён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteProductResponse"
+              example:
+                status: Product deleted successfully
+                id: 4
+                message: Product with ID 4 has been deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Создать заказ
+      description: Создаёт запись заказа. Для транзакционного оформления используйте POST /checkout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+            example:
+              UserID: 1
+              TotalPrice: 25.5
+      responses:
+        "201":
+          description: Заказ создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedResponse"
+              example:
+                status: Order created successfully
+                id: 10
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /orders/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      tags: [Orders]
+      summary: Получить заказ и его позиции
+      responses:
+        "200":
+          description: Заказ и список позиций
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderWithItems"
+              example:
+                order:
+                  ID: 10
+                  UserID: 1
+                  TotalPrice: 25.5
+                  CreatedAt: "2026-12-09T12:00:00Z"
+                items:
+                  - ID: 1
+                    OrderID: 10
+                    ProductID: 4
+                    Quantity: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /orders/{id}/items:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      tags: [Orders]
+      summary: Добавить позицию в заказ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddOrderItemRequest"
+            example:
+              ProductID: 4
+              Quantity: 2
+      responses:
+        "201":
+          description: Позиция добавлена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddedOrderItemResponse"
+              example:
+                status: Order item added successfully
+                item:
+                  ID: 0
+                  OrderID: 10
+                  ProductID: 4
+                  Quantity: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /checkout:
+    post:
+      tags: [Orders]
+      summary: Транзакционно оформить заказ
+      description: >
+        Проверяет пользователя и остатки, списывает товары, создаёт заказ,
+        позиции и транзакцию. При ошибке изменения откатываются.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+            example:
+              user_email: vlad@example.com
+              items:
+                - ProductID: 4
+                  Quantity: 2
+      responses:
+        "201":
+          description: Заказ оформлен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedResponse"
+              example:
+                status: Order created successfully
+                id: 10
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Товар недоступен или недостаточно остатка
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: Conflict
+                message: A product is unavailable or has insufficient stock
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+components:
+  parameters:
+    Email:
+      name: email
+      in: path
+      required: true
+      description: Email пользователя
+      schema:
+        type: string
+        example: vlad@example.com
+    ID:
+      name: id
+      in: path
+      required: true
+      description: Положительный числовой идентификатор
+      schema:
+        type: integer
+        minimum: 1
+        example: 10
+  responses:
+    BadRequest:
+      description: Некорректный запрос или JSON
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: Bad request
+            message: Invalid JSON payload
+    NotFound:
+      description: Пользователь, товар или заказ не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: Not found
+            message: Resource does not exist
+    InternalServerError:
+      description: Внутренняя ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: Internal server error
+            message: Failed to process request
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: OK
+    User:
+      type: object
+      properties:
+        ID:
+          type: integer
+          example: 1
+        Name:
+          type: string
+          example: Vlad
+        Email:
+          type: string
+          format: email
+          example: vlad@example.com
+    CreateUserRequest:
+      type: object
+      required: [Name, Email]
+      properties:
+        Name:
+          type: string
+          example: Vlad
+        Email:
+          type: string
+          format: email
+          example: vlad@example.com
+    CreateUserResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        id:
+          type: integer
+        user:
+          $ref: "#/components/schemas/User"
+    Product:
+      type: object
+      properties:
+        ID:
+          type: integer
+        Name:
+          type: string
+        Price:
+          type: number
+          format: double
+        Stock:
+          type: integer
+    CreateProductRequest:
+      type: object
+      required: [Name]
+      properties:
+        Name:
+          type: string
+        Price:
+          type: number
+          format: double
+          minimum: 0
+        Stock:
+          type: integer
+          minimum: 0
+    UpdateProductRequest:
+      allOf:
+        - $ref: "#/components/schemas/CreateProductRequest"
+    CreateProductResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        id:
+          type: integer
+        product:
+          $ref: "#/components/schemas/Product"
+    UpdateProductResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        id:
+          type: integer
+        product:
+          $ref: "#/components/schemas/Product"
+    DeleteProductResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        id:
+          type: integer
+        message:
+          type: string
+    Order:
+      type: object
+      properties:
+        ID:
+          type: integer
+        UserID:
+          type: integer
+        TotalPrice:
+          type: number
+          format: double
+        CreatedAt:
+          type: string
+          format: date-time
+    CreateOrderRequest:
+      type: object
+      required: [UserID, TotalPrice]
+      properties:
+        UserID:
+          type: integer
+          minimum: 1
+        TotalPrice:
+          type: number
+          format: double
+          minimum: 0
+    CreatedResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        id:
+          type: integer
+    OrderItem:
+      type: object
+      properties:
+        ID:
+          type: integer
+        OrderID:
+          type: integer
+        ProductID:
+          type: integer
+        Quantity:
+          type: integer
+    AddOrderItemRequest:
+      type: object
+      required: [ProductID, Quantity]
+      properties:
+        ProductID:
+          type: integer
+          minimum: 1
+        Quantity:
+          type: integer
+          minimum: 1
+    AddedOrderItemResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        item:
+          $ref: "#/components/schemas/OrderItem"
+    OrderWithItems:
+      type: object
+      properties:
+        order:
+          $ref: "#/components/schemas/Order"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+    CheckoutRequest:
+      type: object
+      required: [user_email, items]
+      properties:
+        user_email:
+          type: string
+          format: email
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/AddOrderItemRequest"
+    OrderDetail:
+      type: object
+      properties:
+        OrderID:
+          type: integer
+        OrderCreatedAt:
+          type: string
+          format: date-time
+        TotalPrice:
+          type: number
+          format: double
+        ProductName:
+          type: string
+        Quantity:
+          type: integer
+        TransactionStatus:
+          type: string
+    PopularProduct:
+      allOf:
+        - $ref: "#/components/schemas/Product"
+        - type: object
+          properties:
+            TotalSold:
+              type: integer
+              format: int64

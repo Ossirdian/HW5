@@ -28,3 +28,20 @@ type OrderItem struct {
 	ProductID int
 	Quantity  int
 }
+
+type OrderDetail struct {
+	OrderID           int
+	OrderCreatedAt    time.Time
+	TotalPrice        float64
+	ProductName       string
+	Quantity          int
+	TransactionStatus string
+}
+
+type PopularProduct struct {
+	ID        int
+	Name      string
+	Price     float64
+	Stock     int
+	TotalSold int64
+}

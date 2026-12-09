@@ -169,8 +169,8 @@ func TestCreateProduct_Success(t *testing.T) {
 	handler.CreateProduct(w, req)
 
 	// Проверяем HTTP-код
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", w.Code)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", w.Code)
 	}
 
 }
@@ -388,5 +388,50 @@ func TestDeleteProduct_Fail(t *testing.T) {
 	// Проверяем HTTP-код
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status 500, got %d", w.Code)
+	}
+}
+
+func TestGetPopularProducts_Success(t *testing.T) {
+	want := []models.PopularProduct{{
+		ID:        1,
+		Name:      "Dog Food",
+		Price:     20,
+		Stock:     5,
+		TotalSold: 12,
+	}}
+	mock := productmocks.NewProducts(t)
+	mock.On("GetPopularProducts", testifymock.Anything).
+		Return(want, nil).
+		Once()
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetPopularProducts(recorder, httptest.NewRequest(http.MethodGet, "/products/popular", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", recorder.Code)
+	}
+
+	var got []models.PopularProduct
+	if err := json.NewDecoder(recorder.Body).Decode(&got); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("expected popular products %+v, got %+v", want, got)
+	}
+}
+
+func TestGetPopularProducts_StorageError(t *testing.T) {
+	mock := productmocks.NewProducts(t)
+	mock.On("GetPopularProducts", testifymock.Anything).
+		Return([]models.PopularProduct(nil), errors.New("database error")).
+		Once()
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetPopularProducts(recorder, httptest.NewRequest(http.MethodGet, "/products/popular", nil))
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", recorder.Code)
 	}
 }

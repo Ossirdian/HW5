@@ -15,11 +15,17 @@ func (s *Storage) CreateOrder(ctx context.Context, o models.Order) (int, error) 
 
 	var id int
 	err := s.db.QueryRow(ctx,
-		`INSERT INTO orders (user_id, total_price) VALUES ($1, $2) RETURNING id`,
+		`INSERT INTO orders (user_id, total_price)
+		 SELECT $1, $2
+		 WHERE EXISTS (SELECT 1 FROM users WHERE id = $1)
+		 RETURNING id`,
 		o.UserID, o.TotalPrice,
 	).Scan(&id)
 
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, fmt.Errorf("%s: %w: user id=%d", fn, storage.ErrNotFound, o.UserID)
+		}
 		return 0, fmt.Errorf("%s: %w", fn, err)
 	}
 
@@ -80,6 +86,52 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	return orders, nil
 }
 
+func (s *Storage) GetUserOrderHistory(ctx context.Context, email string) ([]models.OrderDetail, error) {
+	const fn = "storage.postgres.order.GetUserOrderHistory"
+
+	rows, err := s.db.Query(ctx,
+		`SELECT orders.id, orders.created_at, orders.total_price,
+		        products.name, order_items.quantity, transactions.status
+		 FROM users
+		 JOIN orders ON orders.user_id = users.id
+		 JOIN order_items ON order_items.order_id = orders.id
+		 JOIN products ON products.id = order_items.product_id
+		 JOIN transactions ON transactions.order_id = orders.id
+		 WHERE users.email = $1
+		 ORDER BY orders.created_at DESC`,
+		email,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, err)
+	}
+	defer rows.Close()
+
+	history := make([]models.OrderDetail, 0)
+	for rows.Next() {
+		var detail models.OrderDetail
+		if err := rows.Scan(
+			&detail.OrderID,
+			&detail.OrderCreatedAt,
+			&detail.TotalPrice,
+			&detail.ProductName,
+			&detail.Quantity,
+			&detail.TransactionStatus,
+		); err != nil {
+			return nil, fmt.Errorf("%s: %w", fn, err)
+		}
+		history = append(history, detail)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, err)
+	}
+	if len(history) == 0 {
+		return nil, fmt.Errorf("%s: %w: email=%s", fn, storage.ErrNotFound, email)
+	}
+
+	return history, nil
+}
+
 func (s *Storage) PlaceOrder(ctx context.Context, userEmail string, items []models.OrderItem) (orderID int, err error) {
 	const fn = "storage.postgres.order.PlaceOrder"
 
@@ -115,7 +167,17 @@ func (s *Storage) PlaceOrder(ctx context.Context, userEmail string, items []mode
 		).Scan(&price)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return 0, fmt.Errorf("%s: %w: product %d is missing or has insufficient stock",
+				var productExists bool
+				if err := tx.QueryRow(ctx,
+					`SELECT EXISTS (SELECT 1 FROM products WHERE id = $1)`,
+					item.ProductID,
+				).Scan(&productExists); err != nil {
+					return 0, fmt.Errorf("%s: check product: %w", fn, err)
+				}
+				if !productExists {
+					return 0, fmt.Errorf("%s: %w: product id=%d", fn, storage.ErrNotFound, item.ProductID)
+				}
+				return 0, fmt.Errorf("%s: %w: product %d has insufficient stock",
 					fn, storage.ErrInvalidInput, item.ProductID)
 			}
 			return 0, fmt.Errorf("%s: update product stock: %w", fn, err)

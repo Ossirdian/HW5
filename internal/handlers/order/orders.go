@@ -63,9 +63,25 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if request.UserID <= 0 || request.TotalPrice < 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{
+			"error":   "Bad request",
+			"message": "User ID must be positive and total price cannot be negative",
+		})
+		return
+	}
 
 	orderID, err := h.storage.CreateOrder(r.Context(), request)
 	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+			render.JSON(w, r, map[string]string{
+				"error":   "Not found",
+				"message": "User does not exist",
+			})
+			return
+		}
 		log.Error("failed to create order", slog.Any("error", err))
 		w.WriteHeader(http.StatusInternalServerError)
 		render.JSON(w, r, map[string]string{
@@ -75,6 +91,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.WriteHeader(http.StatusCreated)
 	render.JSON(w, r, map[string]interface{}{
 		"status": "Order created successfully",
 		"id":     orderID,
@@ -137,7 +154,7 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			render.JSON(w, r, map[string]string{
 				"error":   "Not found",
-				"message": "User does not exist",
+				"message": "User or product does not exist",
 			})
 			return
 		}
@@ -165,6 +182,7 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 		slog.String("url", r.URL.String()),
 	)
 
+	w.WriteHeader(http.StatusCreated)
 	render.JSON(w, r, map[string]interface{}{
 		"status": "Order created successfully",
 		"id":     orderID,
@@ -209,6 +227,14 @@ func (h *Handler) AddOrderItem(w http.ResponseWriter, r *http.Request) {
 
 	orderItem.OrderID = orderID
 	if err := h.storage.AddOrderItem(r.Context(), orderItem); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+			render.JSON(w, r, map[string]string{
+				"error":   "Not found",
+				"message": "Order or product does not exist",
+			})
+			return
+		}
 		log.Error("failed to add order item", slog.Any("error", err))
 		w.WriteHeader(http.StatusInternalServerError)
 		render.JSON(w, r, map[string]string{
@@ -218,6 +244,7 @@ func (h *Handler) AddOrderItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.WriteHeader(http.StatusCreated)
 	render.JSON(w, r, map[string]interface{}{
 		"status": "Order item added successfully",
 		"item":   orderItem,

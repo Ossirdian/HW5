@@ -5,17 +5,24 @@ import (
 	"fmt"
 
 	"go-pet-shop/internal/models"
+	"go-pet-shop/internal/storage"
 )
 
 func (s *Storage) AddOrderItem(ctx context.Context, ordItem models.OrderItem) error {
 	const fn = "storage.postgres.orderitem.AddOrderItem"
 
-	_, err := s.db.Exec(ctx,
-		`INSERT INTO order_items (order_id, product_id, quantity) VALUES ($1, $2, $3)`,
+	result, err := s.db.Exec(ctx,
+		`INSERT INTO order_items (order_id, product_id, quantity)
+		 SELECT $1, $2, $3
+		 WHERE EXISTS (SELECT 1 FROM orders WHERE id = $1)
+		   AND EXISTS (SELECT 1 FROM products WHERE id = $2)`,
 		ordItem.OrderID, ordItem.ProductID, ordItem.Quantity,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fn, err)
+	}
+	if result.RowsAffected() == 0 {
+		return fmt.Errorf("%s: %w: order or product does not exist", fn, storage.ErrNotFound)
 	}
 
 	return nil

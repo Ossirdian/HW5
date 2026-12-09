@@ -35,8 +35,8 @@ func TestCreateOrder_Success(t *testing.T) {
 
 	handler.CreateOrder(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
 	}
 }
 
@@ -50,6 +50,53 @@ func TestCreateOrder_InvalidJSON(t *testing.T) {
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("expected status 400, got %d", recorder.Code)
+	}
+}
+
+func TestCreateOrder_InvalidInput(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "missing user ID", body: `{"TotalPrice":18.5}`},
+		{name: "negative user ID", body: `{"UserID":-1,"TotalPrice":18.5}`},
+		{name: "negative total", body: `{"UserID":2,"TotalPrice":-1}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := ordermocks.NewOrders(t)
+			request := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(tt.body))
+			recorder := httptest.NewRecorder()
+			handler := New(slog.Default(), mock)
+
+			handler.CreateOrder(recorder, request)
+
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("expected status 400, got %d", recorder.Code)
+			}
+		})
+	}
+}
+
+func TestCreateOrder_UserNotFound(t *testing.T) {
+	order := models.Order{UserID: 2, TotalPrice: 18.5}
+	mock := ordermocks.NewOrders(t)
+	mock.On("CreateOrder", testifymock.Anything, order).
+		Return(0, storage.ErrNotFound).
+		Once()
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/orders",
+		strings.NewReader(`{"UserID":2,"TotalPrice":18.5}`),
+	)
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.CreateOrder(recorder, request)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", recorder.Code)
 	}
 }
 
@@ -93,8 +140,8 @@ func TestPlaceOrder_Success(t *testing.T) {
 
 	handler.PlaceOrder(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
 	}
 
 	var response struct {
@@ -144,6 +191,7 @@ func TestPlaceOrder_StorageErrors(t *testing.T) {
 		expectedStatus int
 	}{
 		{name: "user not found", err: storage.ErrNotFound, expectedStatus: http.StatusNotFound},
+		{name: "product not found", err: storage.ErrNotFound, expectedStatus: http.StatusNotFound},
 		{name: "insufficient stock", err: storage.ErrInvalidInput, expectedStatus: http.StatusConflict},
 		{name: "storage failure", err: errors.New("database error"), expectedStatus: http.StatusInternalServerError},
 	}
@@ -191,8 +239,8 @@ func TestAddOrderItem_UsesOrderIDFromPath(t *testing.T) {
 
 	handler.AddOrderItem(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
 	}
 }
 
@@ -211,6 +259,28 @@ func TestAddOrderItem_InvalidQuantity(t *testing.T) {
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("expected status 400, got %d", recorder.Code)
+	}
+}
+
+func TestAddOrderItem_NotFound(t *testing.T) {
+	mock := ordermocks.NewOrders(t)
+	mock.On("AddOrderItem", testifymock.Anything, models.OrderItem{
+		OrderID: 10, ProductID: 4, Quantity: 2,
+	}).Return(storage.ErrNotFound).Once()
+
+	request := requestWithOrderParams(
+		http.MethodPost,
+		"/orders/10/items",
+		`{"ProductID":4,"Quantity":2}`,
+		map[string]string{"id": "10"},
+	)
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.AddOrderItem(recorder, request)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", recorder.Code)
 	}
 }
 
@@ -300,7 +370,7 @@ func TestGetOrderByID_ItemsError(t *testing.T) {
 }
 
 func TestGetOrdersByUserEmail_Success(t *testing.T) {
-	email := "alex@example.com"
+	email := "vlad@example.com"
 	want := []models.Order{{ID: 10, UserID: 2, TotalPrice: 18.5}}
 	mock := ordermocks.NewOrders(t)
 	mock.On("GetOrdersByUserEmail", testifymock.Anything, email).
@@ -324,7 +394,7 @@ func TestGetOrdersByUserEmail_Success(t *testing.T) {
 }
 
 func TestGetOrdersByUserEmail_NotFound(t *testing.T) {
-	email := "missing@example.com"
+	email := "vlad@example.com"
 	mock := ordermocks.NewOrders(t)
 	mock.On("GetOrdersByUserEmail", testifymock.Anything, email).
 		Return([]models.Order(nil), storage.ErrNotFound).
