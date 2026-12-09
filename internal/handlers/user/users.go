@@ -20,6 +20,7 @@ type Users interface {
 	CreateUser(ctx context.Context, user models.User) (int, error)
 	GetUserByEmail(ctx context.Context, email string) (models.User, error)
 	GetAllUsers(ctx context.Context) ([]models.User, error)
+	GetUserOrderHistory(ctx context.Context, email string) ([]models.OrderDetail, error)
 }
 
 type Handler struct {
@@ -122,6 +123,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	)
 
 	user.ID = userID
+	w.WriteHeader(http.StatusCreated)
 	render.JSON(w, r, map[string]interface{}{
 		"status": "User created successfully",
 		"id":     userID,
@@ -171,4 +173,44 @@ func (h *Handler) GetUserByEmail(w http.ResponseWriter, r *http.Request) {
 
 	log.Info("Retrieved user successfully", slog.String("email", email))
 	render.JSON(w, r, user)
+}
+
+func (h *Handler) GetUserOrderHistory(w http.ResponseWriter, r *http.Request) {
+	const fn = "handlers.users.GetUserOrderHistory"
+	log := h.log.With(
+		slog.String("fn", fn),
+		slog.String("request_id", middleware.GetReqID(r.Context())),
+	)
+
+	email := chi.URLParam(r, "email")
+	if email == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{
+			"error":   "Bad request",
+			"message": "User email is required",
+		})
+		return
+	}
+
+	history, err := h.storage.GetUserOrderHistory(r.Context(), email)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			w.WriteHeader(http.StatusNotFound)
+			render.JSON(w, r, map[string]string{
+				"error":   "Not found",
+				"message": fmt.Sprintf("No order history found for user %s", email),
+			})
+			return
+		}
+
+		log.Error("failed to get user order history", slog.Any("error", err))
+		w.WriteHeader(http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{
+			"error":   "Internal server error",
+			"message": "Failed to retrieve user order history",
+		})
+		return
+	}
+
+	render.JSON(w, r, history)
 }

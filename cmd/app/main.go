@@ -11,6 +11,7 @@ import (
 
 	"go-pet-shop/internal/config"
 	"go-pet-shop/internal/handlers"
+	"go-pet-shop/internal/handlers/order"
 	"go-pet-shop/internal/handlers/product"
 	"go-pet-shop/internal/handlers/user"
 	"go-pet-shop/internal/lib/logger"
@@ -51,12 +52,21 @@ func main() {
 	router.Use(middleware.Recoverer)
 	router.Use(middleware.URLFormat)
 	router.Use(logger.CustomLogger(log))
+	router.Use(swaggerCORS)
 
 	// Handlers
+	orderHandler := order.New(log, storage)
 	productHandler := product.New(log, storage)
 	userHandler := user.New(log, storage)
 	router.Get("/health", handlers.StatusHandler)
+	router.Post("/orders", orderHandler.CreateOrder)
+	router.Post("/checkout", orderHandler.PlaceOrder)
+	router.Post("/orders/{id}/items", orderHandler.AddOrderItem)
+	router.Get("/orders/{id}", orderHandler.GetOrderByID)
+	router.Get("/users/{email}/orders", orderHandler.GetOrdersByUserEmail)
+	router.Get("/users/{email}/history", userHandler.GetUserOrderHistory)
 	router.Get("/products", productHandler.GetAllProducts)
+	router.Get("/products/popular", productHandler.GetPopularProducts)
 	router.Get("/products/{id}", productHandler.GetProductByID)
 	router.Post("/products", productHandler.CreateProduct)
 	router.Delete("/products/{id}", productHandler.DeleteProduct)
@@ -99,4 +109,26 @@ func main() {
 	}
 
 	log.Info("Server stopped gracefully")
+}
+
+func swaggerCORS(next http.Handler) http.Handler {
+	const swaggerOrigin = "http://localhost:8081"
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Origin")
+		if r.Header.Get("Origin") != swaggerOrigin {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		w.Header().Set("Access-Control-Allow-Origin", swaggerOrigin)
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
