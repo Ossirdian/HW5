@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -51,6 +52,6 @@ func MustLoad() *Config {
 		panic("DATABASE_URL not set in environment")
 	}
 
-	fmt.Printf("✅ Loaded config for environment: %s\n", env)
+	slog.Info("Loaded config", slog.String("environment", env))
 	return &cfg
 }

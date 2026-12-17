@@ -93,6 +93,19 @@ func TestGetUserByEmail_RepositoryError(t *testing.T) {
 	}
 }
 
+func TestCreateUser_Created(t *testing.T) {
+	handler := New(slog.Default(), &usersRepositoryMock{})
+	request := httptest.NewRequest(http.MethodPost, "/users",
+		strings.NewReader(`{"name":"Vlad","email":"vlad@example.com"}`))
+	recorder := httptest.NewRecorder()
+
+	handler.CreateUser(recorder, request)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
+	}
+}
+
 func TestCreateUser_DuplicateEmail(t *testing.T) {
 	handler := New(slog.Default(), &usersRepositoryMock{createUserErr: storage.ErrConflict})
 	request := httptest.NewRequest(http.MethodPost, "/users",

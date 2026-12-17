@@ -11,10 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ❗ Памятка - Контекст не должен создаваться через context.Background() внутри методов.
-// Нужно пробросить ctx из main.go (или из вызывающего слоя) до уровня storage.
-// Иначе тайм-ауты и отмены не будут работать — все запросы всегда будут выполняться
-// с “вечным” background-контекстом.
 // GetAllProducts - получает все продукты
 func (s *Storage) GetAllProducts(ctx context.Context) ([]models.Product, error) {
 	const fn = "storage.postgres.product.GetAllProducts"
