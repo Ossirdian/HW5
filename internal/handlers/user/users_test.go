@@ -20,12 +20,13 @@ type usersRepositoryMock struct {
 	user                  models.User
 	history               []models.OrderDetail
 	err                   error
+	createUserErr         error
 	requestedEmail        string
 	requestedHistoryEmail string
 }
 
 func (m *usersRepositoryMock) CreateUser(context.Context, models.User) (int, error) {
-	return 1, nil
+	return 1, m.createUserErr
 }
 
 func (m *usersRepositoryMock) GetUserByEmail(_ context.Context, email string) (models.User, error) {
@@ -160,6 +161,19 @@ func TestCreateUser_Created(t *testing.T) {
 
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("expected status 201, got %d", recorder.Code)
+	}
+}
+
+func TestCreateUser_DuplicateEmail(t *testing.T) {
+	handler := New(slog.Default(), &usersRepositoryMock{createUserErr: storage.ErrConflict})
+	request := httptest.NewRequest(http.MethodPost, "/users",
+		strings.NewReader(`{"name":"Vlad","email":"vlad@example.com"}`))
+	recorder := httptest.NewRecorder()
+
+	handler.CreateUser(recorder, request)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("expected status 409, got %d", recorder.Code)
 	}
 }
 
