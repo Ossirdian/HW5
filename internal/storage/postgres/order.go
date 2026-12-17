@@ -15,11 +15,17 @@ func (s *Storage) CreateOrder(ctx context.Context, o models.Order) (int, error) 
 
 	var id int
 	err := s.db.QueryRow(ctx,
-		`INSERT INTO orders (user_id, total_price) VALUES ($1, $2) RETURNING id`,
+		`INSERT INTO orders (user_id, total_price)
+		 SELECT $1, $2
+		 WHERE EXISTS (SELECT 1 FROM users WHERE id = $1)
+		 RETURNING id`,
 		o.UserID, o.TotalPrice,
 	).Scan(&id)
 
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, fmt.Errorf("%s: %w: user id=%d", fn, storage.ErrNotFound, o.UserID)
+		}
 		return 0, fmt.Errorf("%s: %w", fn, err)
 	}
 
@@ -49,11 +55,15 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	const fn = "storage.postgres.order.GetOrdersByUserEmail"
 
 	rows, err := s.db.Query(ctx,
-		`SELECT o.id, o.user_id, o.total_price, o.created_at
-		FROM orders o
-		JOIN users u ON u.id = o.user_id
-		WHERE u.email = $1
-		ORDER BY o.id;`,
+		`SELECT orders.id IS NOT NULL,
+		        COALESCE(orders.id, 0),
+		        COALESCE(orders.user_id, 0),
+		        COALESCE(orders.total_price, 0),
+		        COALESCE(orders.created_at, CURRENT_TIMESTAMP)
+		 FROM users
+		 LEFT JOIN orders ON orders.user_id = users.id
+		 WHERE users.email = $1
+		 ORDER BY orders.id`,
 		email,
 	)
 	if err != nil {
@@ -62,10 +72,22 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	defer rows.Close()
 
 	orders := make([]models.Order, 0)
+	userFound := false
 	for rows.Next() {
+		userFound = true
+		var hasOrder bool
 		var order models.Order
-		if err := rows.Scan(&order.ID, &order.UserID, &order.TotalPrice, &order.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&hasOrder,
+			&order.ID,
+			&order.UserID,
+			&order.TotalPrice,
+			&order.CreatedAt,
+		); err != nil {
 			return nil, fmt.Errorf("%s: %w", fn, err)
+		}
+		if !hasOrder {
+			continue
 		}
 		orders = append(orders, order)
 	}
@@ -73,7 +95,7 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", fn, err)
 	}
-	if len(orders) == 0 {
+	if !userFound {
 		return nil, fmt.Errorf("%s: %w: email=%s", fn, storage.ErrNotFound, email)
 	}
 

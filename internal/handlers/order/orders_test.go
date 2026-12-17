@@ -35,8 +35,8 @@ func TestCreateOrder_Success(t *testing.T) {
 
 	handler.CreateOrder(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
 	}
 }
 
@@ -93,8 +93,8 @@ func TestPlaceOrder_Success(t *testing.T) {
 
 	handler.PlaceOrder(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
 	}
 
 	var response struct {
@@ -191,8 +191,8 @@ func TestAddOrderItem_UsesOrderIDFromPath(t *testing.T) {
 
 	handler.AddOrderItem(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
 	}
 }
 
