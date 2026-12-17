@@ -9,6 +9,7 @@ import (
 	"go-pet-shop/internal/storage"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (s *Storage) CreateUser(ctx context.Context, u models.User) (int, error) {
@@ -21,6 +22,10 @@ func (s *Storage) CreateUser(ctx context.Context, u models.User) (int, error) {
 	).Scan(&id)
 
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return 0, fmt.Errorf("%s: %w", fn, storage.ErrConflict)
+		}
 		return 0, fmt.Errorf("%s: %w", fn, err)
 	}
 
