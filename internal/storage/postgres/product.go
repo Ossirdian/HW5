@@ -121,8 +121,16 @@ func (s *Storage) GetPopularProducts(ctx context.Context) ([]models.PopularProdu
 		        SUM(order_items.quantity)
 		 FROM products
 		 JOIN order_items ON order_items.product_id = products.id
+		 JOIN orders ON orders.id = order_items.order_id
+		 WHERE EXISTS (
+		     SELECT 1
+		     FROM transactions
+		     WHERE transactions.order_id = orders.id
+		       AND transactions.status = $1
+		 )
 		 GROUP BY products.id, products.name, products.price, products.stock
 		 ORDER BY SUM(order_items.quantity) DESC`,
+		pendingTransactionStatus,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fn, err)

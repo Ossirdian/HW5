@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const pendingTransactionStatus = "pending"
+
 func (s *Storage) CreateOrder(ctx context.Context, o models.Order) (int, error) {
 	const fn = "storage.postgres.order.CreateOrder"
 
@@ -232,7 +234,7 @@ func (s *Storage) PlaceOrder(ctx context.Context, userEmail string, items []mode
 
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO transactions (order_id, amount, status) VALUES ($1, $2, $3)`,
-		orderID, totalPrice, "pending",
+		orderID, totalPrice, pendingTransactionStatus,
 	); err != nil {
 		return 0, fmt.Errorf("%s: create transaction record: %w", fn, err)
 	}
