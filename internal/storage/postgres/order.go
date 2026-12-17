@@ -55,11 +55,15 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	const fn = "storage.postgres.order.GetOrdersByUserEmail"
 
 	rows, err := s.db.Query(ctx,
-		`SELECT o.id, o.user_id, o.total_price, o.created_at
-		FROM orders o
-		JOIN users u ON u.id = o.user_id
-		WHERE u.email = $1
-		ORDER BY o.id;`,
+		`SELECT orders.id IS NOT NULL,
+		        COALESCE(orders.id, 0),
+		        COALESCE(orders.user_id, 0),
+		        COALESCE(orders.total_price, 0),
+		        COALESCE(orders.created_at, CURRENT_TIMESTAMP)
+		 FROM users
+		 LEFT JOIN orders ON orders.user_id = users.id
+		 WHERE users.email = $1
+		 ORDER BY orders.id`,
 		email,
 	)
 	if err != nil {
@@ -68,10 +72,22 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	defer rows.Close()
 
 	orders := make([]models.Order, 0)
+	userFound := false
 	for rows.Next() {
+		userFound = true
+		var hasOrder bool
 		var order models.Order
-		if err := rows.Scan(&order.ID, &order.UserID, &order.TotalPrice, &order.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&hasOrder,
+			&order.ID,
+			&order.UserID,
+			&order.TotalPrice,
+			&order.CreatedAt,
+		); err != nil {
 			return nil, fmt.Errorf("%s: %w", fn, err)
+		}
+		if !hasOrder {
+			continue
 		}
 		orders = append(orders, order)
 	}
@@ -79,7 +95,7 @@ func (s *Storage) GetOrdersByUserEmail(ctx context.Context, email string) ([]mod
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", fn, err)
 	}
-	if len(orders) == 0 {
+	if !userFound {
 		return nil, fmt.Errorf("%s: %w: email=%s", fn, storage.ErrNotFound, email)
 	}
 
@@ -90,15 +106,20 @@ func (s *Storage) GetUserOrderHistory(ctx context.Context, email string) ([]mode
 	const fn = "storage.postgres.order.GetUserOrderHistory"
 
 	rows, err := s.db.Query(ctx,
-		`SELECT orders.id, orders.created_at, orders.total_price,
-		        products.name, order_items.quantity, transactions.status
+		`SELECT orders.id IS NOT NULL,
+		        COALESCE(orders.id, 0),
+		        COALESCE(orders.created_at, CURRENT_TIMESTAMP),
+		        COALESCE(orders.total_price, 0),
+		        COALESCE(products.name, ''),
+		        COALESCE(order_items.quantity, 0),
+		        COALESCE(transactions.status, '')
 		 FROM users
-		 JOIN orders ON orders.user_id = users.id
-		 JOIN order_items ON order_items.order_id = orders.id
-		 JOIN products ON products.id = order_items.product_id
-		 JOIN transactions ON transactions.order_id = orders.id
+		 LEFT JOIN orders ON orders.user_id = users.id
+		 LEFT JOIN order_items ON order_items.order_id = orders.id
+		 LEFT JOIN products ON products.id = order_items.product_id
+		 LEFT JOIN transactions ON transactions.order_id = orders.id
 		 WHERE users.email = $1
-		 ORDER BY orders.created_at DESC`,
+		 ORDER BY orders.created_at DESC NULLS LAST, order_items.id`,
 		email,
 	)
 	if err != nil {
@@ -107,9 +128,13 @@ func (s *Storage) GetUserOrderHistory(ctx context.Context, email string) ([]mode
 	defer rows.Close()
 
 	history := make([]models.OrderDetail, 0)
+	userFound := false
 	for rows.Next() {
+		userFound = true
+		var hasOrder bool
 		var detail models.OrderDetail
 		if err := rows.Scan(
+			&hasOrder,
 			&detail.OrderID,
 			&detail.OrderCreatedAt,
 			&detail.TotalPrice,
@@ -119,13 +144,16 @@ func (s *Storage) GetUserOrderHistory(ctx context.Context, email string) ([]mode
 		); err != nil {
 			return nil, fmt.Errorf("%s: %w", fn, err)
 		}
+		if !hasOrder {
+			continue
+		}
 		history = append(history, detail)
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", fn, err)
 	}
-	if len(history) == 0 {
+	if !userFound {
 		return nil, fmt.Errorf("%s: %w: email=%s", fn, storage.ErrNotFound, email)
 	}
 

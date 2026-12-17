@@ -393,6 +393,37 @@ func TestGetOrdersByUserEmail_Success(t *testing.T) {
 	}
 }
 
+func TestGetOrdersByUserEmail_Empty(t *testing.T) {
+	email := "vlad@example.com"
+	mock := ordermocks.NewOrders(t)
+	mock.On("GetOrdersByUserEmail", testifymock.Anything, email).
+		Return([]models.Order{}, nil).
+		Once()
+
+	request := requestWithOrderParams(
+		http.MethodGet,
+		"/users/"+email+"/orders",
+		"",
+		map[string]string{"email": email},
+	)
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.GetOrdersByUserEmail(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", recorder.Code)
+	}
+
+	var got []models.Order
+	if err := json.NewDecoder(recorder.Body).Decode(&got); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("expected empty array, got %+v", got)
+	}
+}
+
 func TestGetOrdersByUserEmail_NotFound(t *testing.T) {
 	email := "vlad@example.com"
 	mock := ordermocks.NewOrders(t)

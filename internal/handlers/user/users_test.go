@@ -129,6 +129,25 @@ func TestGetUserOrderHistory_Success(t *testing.T) {
 	}
 }
 
+func TestGetUserOrderHistory_Empty(t *testing.T) {
+	handler := New(slog.Default(), &usersRepositoryMock{history: []models.OrderDetail{}})
+	recorder := httptest.NewRecorder()
+
+	handler.GetUserOrderHistory(recorder, requestWithUserEmail(wantUserEmail))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", recorder.Code)
+	}
+
+	var got []models.OrderDetail
+	if err := json.NewDecoder(recorder.Body).Decode(&got); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("expected empty array, got %+v", got)
+	}
+}
+
 func TestGetUserOrderHistory_NotFound(t *testing.T) {
 	handler := New(slog.Default(), &usersRepositoryMock{err: storage.ErrNotFound})
 	recorder := httptest.NewRecorder()

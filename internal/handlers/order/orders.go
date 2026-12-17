@@ -328,7 +328,7 @@ func (h *Handler) GetOrdersByUserEmail(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			render.JSON(w, r, map[string]string{
 				"error":   "Not found",
-				"message": fmt.Sprintf("No orders found for user %s", email),
+				"message": fmt.Sprintf("User with email %s does not exist", email),
 			})
 			return
 		}
