@@ -132,6 +132,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	)
 
 	user.ID = userID
+	w.WriteHeader(http.StatusCreated)
 	render.JSON(w, r, map[string]interface{}{
 		"status": "User created successfully",
 		"id":     userID,
