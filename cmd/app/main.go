@@ -44,20 +44,13 @@ func main() {
 		log.Info("storage closed")
 	}()
 
-	// Init router
-	router := chi.NewRouter()
-
-	// Middlewares
-	router.Use(middleware.RequestID)
-	router.Use(middleware.Recoverer)
-	router.Use(middleware.URLFormat)
-	router.Use(logger.CustomLogger(log))
-	router.Use(swaggerCORS)
-
 	// Handlers
 	orderHandler := order.New(log, storage)
 	productHandler := product.New(log, storage)
 	userHandler := user.New(log, storage)
+
+	// Init router
+	router := newRouter(log, userHandler)
 	router.Get("/health", handlers.StatusHandler)
 	router.Post("/orders", orderHandler.CreateOrder)
 	router.Post("/checkout", orderHandler.PlaceOrder)
@@ -72,7 +65,6 @@ func main() {
 	router.Delete("/products/{id}", productHandler.DeleteProduct)
 	router.Put("/products/{id}", productHandler.UpdateProduct)
 	router.Get("/users", userHandler.GetAllUsers)
-	router.Get("/users/{email}", userHandler.GetUserByEmail)
 	router.Post("/users", userHandler.CreateUser)
 
 	// Settings and started server
@@ -109,6 +101,16 @@ func main() {
 	}
 
 	log.Info("Server stopped gracefully")
+}
+
+func newRouter(log *slog.Logger, userHandler *user.Handler) *chi.Mux {
+	router := chi.NewRouter()
+	router.Use(middleware.RequestID)
+	router.Use(middleware.Recoverer)
+	router.Use(logger.CustomLogger(log))
+	router.Use(swaggerCORS)
+	router.Get("/users/{email}", userHandler.GetUserByEmail)
+	return router
 }
 
 func swaggerCORS(next http.Handler) http.Handler {
