@@ -200,6 +200,16 @@ func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 
 	// Удаляем продукт
 	if err := h.storage.DeleteProduct(r.Context(), id); err != nil {
+		if errors.Is(err, storage.ErrConflict) {
+			log.Warn("product is referenced by an order", slog.Int("id", id))
+			w.WriteHeader(http.StatusConflict)
+			render.JSON(w, r, map[string]string{
+				"error":   "Conflict",
+				"message": "Product cannot be deleted because it is referenced by an order",
+			})
+			return
+		}
+
 		if errors.Is(err, storage.ErrNotFound) {
 			log.Warn("product not found for deletion", slog.Int("id", id))
 			w.WriteHeader(http.StatusNotFound)

@@ -148,7 +148,6 @@ func requestWithProductID(id string) *http.Request {
 // =======================
 
 func TestCreateProduct_Success(t *testing.T) {
-	// TODO: Написать Unit-тест для создания продукта (200 OK)
 	mock := productmocks.NewProducts(t)
 	mock.On("CreateProduct", testifymock.Anything, testifymock.MatchedBy(func(p models.Product) bool {
 		return p.Name == "Dog Food" && p.Price == 20 && p.Stock == 5
@@ -176,7 +175,6 @@ func TestCreateProduct_Success(t *testing.T) {
 }
 
 func TestCreateProduct_BadRequest(t *testing.T) {
-	// TODO: Написать Unit-тест для создания продукта с невалидным JSON (400 Bad Request)
 	mock := productmocks.NewProducts(t)
 
 	// Создаем HTTP-запрос POST /products
@@ -199,7 +197,6 @@ func TestCreateProduct_BadRequest(t *testing.T) {
 }
 
 func TestCreateProduct_Fail(t *testing.T) {
-	// TODO: Написать Unit-тест для создания продукта при ошибке сервиса (500 Internal Server Error)
 	mock := productmocks.NewProducts(t)
 	mock.On("CreateProduct", testifymock.Anything, testifymock.Anything).
 		Return(1, errors.New("DB error")).
@@ -229,7 +226,6 @@ func TestCreateProduct_Fail(t *testing.T) {
 // =======================
 
 func TestUpdateProduct_Success(t *testing.T) {
-	// TODO: Написать Unit-тест для обновления продукта (200 OK)
 	mock := productmocks.NewProducts(t)
 	mock.On("UpdateProduct", testifymock.Anything, testifymock.Anything).
 		Return(nil).
@@ -258,7 +254,6 @@ func TestUpdateProduct_Success(t *testing.T) {
 }
 
 func TestUpdateProduct_BadRequest(t *testing.T) {
-	// TODO: Написать Unit-тест для обновления продукта с невалидным JSON (400 Bad Request)
 	mock := productmocks.NewProducts(t)
 
 	// Создаем HTTP-запрос PUT /products
@@ -284,7 +279,6 @@ func TestUpdateProduct_BadRequest(t *testing.T) {
 }
 
 func TestUpdateProduct_Fail(t *testing.T) {
-	// TODO: Написать Unit-тест для обновления продукта при ошибке сервиса (500 Internal Server Error)
 	mock := productmocks.NewProducts(t)
 	mock.On("UpdateProduct", testifymock.Anything, testifymock.Anything).
 		Return(errors.New("BD error")).
@@ -317,7 +311,6 @@ func TestUpdateProduct_Fail(t *testing.T) {
 // =======================
 
 func TestDeleteProduct_Success(t *testing.T) {
-	// TODO: Написать Unit-тест для удаления продукта (200 OK)
 	mock := productmocks.NewProducts(t)
 	mock.On("DeleteProduct", testifymock.Anything, 1).
 		Return(nil).
@@ -344,7 +337,6 @@ func TestDeleteProduct_Success(t *testing.T) {
 }
 
 func TestDeleteProduct_BadRequest(t *testing.T) {
-	// TODO: Написать Unit-тест для удаления продукта с пустым id (400 Bad Request)
 	mock := productmocks.NewProducts(t)
 
 	// Создаем HTTP-запрос Delete /products
@@ -364,8 +356,27 @@ func TestDeleteProduct_BadRequest(t *testing.T) {
 	}
 }
 
+func TestDeleteProduct_Conflict(t *testing.T) {
+	mock := productmocks.NewProducts(t)
+	mock.On("DeleteProduct", testifymock.Anything, 1).
+		Return(storage.ErrConflict).
+		Once()
+
+	req := httptest.NewRequest(http.MethodDelete, "/products/1", nil)
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("id", "1")
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	recorder := httptest.NewRecorder()
+	handler := New(slog.Default(), mock)
+
+	handler.DeleteProduct(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("expected status 409, got %d", recorder.Code)
+	}
+}
+
 func TestDeleteProduct_Fail(t *testing.T) {
-	// TODO: Написать Unit-тест для удаления продукта при ошибке сервиса (500 Internal Server Error)
 	mock := productmocks.NewProducts(t)
 	mock.On("DeleteProduct", testifymock.Anything, 1).
 		Return(errors.New("DB error")).
